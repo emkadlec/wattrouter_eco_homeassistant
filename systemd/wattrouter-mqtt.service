@@ -1,0 +1,22 @@
+[Unit]
+Description=WattRouter ECO -> MQTT bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace with the user that owns serial access (must be in the 'dialout' group)
+User=youruser
+# Adjust the path to where you placed wr_mqtt.py
+ExecStart=/usr/bin/python3 /opt/wattrouter/wr_mqtt.py
+# MQTT/serial config can be passed via environment instead of editing the script:
+# Environment=MQTT_HOST=192.168.1.10
+# Environment=MQTT_USER=
+# Environment=MQTT_PASS=
+# Environment=WR_PORT=/dev/ttyUSB0
+# Environment=WR_INTERVAL=5.0
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

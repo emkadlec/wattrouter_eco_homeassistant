@@ -1,0 +1,123 @@
+# WattRouter ECO -> Home Assistant config block.
+# Merge these top-level keys into your own configuration.yaml.
+# If you already have `template:`, `sensor:` or `utility_meter:`, merge the lists
+# (YAML does not allow a duplicate top-level key).
+#
+# Entity ids assumed (from the MQTT autodiscovery in wr_mqtt.py):
+#   sensor.wattrouter_eco_power_l1 / _l2 / _l3
+#   sensor.wattrouter_eco_ssr1_load_power
+#   sensor.wattrouter_eco_ssr1_supplied_energy
+#   binary_sensor.wattrouter_eco_ssr1_state
+# Verify the exact ids in Developer Tools -> States and adjust if needed.
+#
+# Replace PV_PRODUCTION_POWER_ENTITY with your inverter's instantaneous AC power
+# sensor (W), e.g. a Solax Cloud sensor like:
+#   sensor.solax_system_acpower_xxxxxxxxxx
+
+# ----- per-phase import/export + house consumption -----
+template:
+  - sensor:
+      # EXPORT to grid = positive part of L1 only (only L1 produces, single-phase PV)
+      - name: "House Export Power"
+        unique_id: house_export_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set l1 = states('sensor.wattrouter_eco_power_l1') | float(0) %}
+          {{ [l1, 0] | max }}
+
+      # IMPORT from grid = sum of negative parts of all phases (no inter-phase compensation)
+      - name: "House Import Power"
+        unique_id: house_import_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set l1 = states('sensor.wattrouter_eco_power_l1') | float(0) %}
+          {% set l2 = states('sensor.wattrouter_eco_power_l2') | float(0) %}
+          {% set l3 = states('sensor.wattrouter_eco_power_l3') | float(0) %}
+          {{ [-l1,0]|max + [-l2,0]|max + [-l3,0]|max }}
+
+      # HOUSE CONSUMPTION = PV production + import - export
+      - name: "House Consumption Power"
+        unique_id: house_consumption_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set pv = states('sensor.PV_PRODUCTION_POWER_ENTITY') | float(0) %}
+          {% set exp = states('sensor.house_export_power') | float(0) %}
+          {% set imp = states('sensor.house_import_power') | float(0) %}
+          {{ [pv - exp + imp, 0] | max }}
+
+      # optional per-phase import detail
+      - name: "L1 Import Power"
+        unique_id: l1_import_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: "{{ [ -(states('sensor.wattrouter_eco_power_l1')|float(0)), 0]|max }}"
+      - name: "L2 Import Power"
+        unique_id: l2_import_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: "{{ [ -(states('sensor.wattrouter_eco_power_l2')|float(0)), 0]|max }}"
+      - name: "L3 Import Power"
+        unique_id: l3_import_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: "{{ [ -(states('sensor.wattrouter_eco_power_l3')|float(0)), 0]|max }}"
+
+# ----- Riemann integration: W -> kWh -----
+sensor:
+  - platform: integration
+    source: sensor.house_export_power
+    name: house_export_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+  - platform: integration
+    source: sensor.house_import_power
+    name: house_import_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+  - platform: integration
+    source: sensor.house_consumption_power
+    name: house_consumption_energy
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 3
+
+# ----- utility_meter: daily/monthly/yearly cycles -----
+utility_meter:
+  house_import_daily:
+    source: sensor.house_import_energy
+    cycle: daily
+  house_import_monthly:
+    source: sensor.house_import_energy
+    cycle: monthly
+  house_import_yearly:
+    source: sensor.house_import_energy
+    cycle: yearly
+  house_export_daily:
+    source: sensor.house_export_energy
+    cycle: daily
+  house_export_monthly:
+    source: sensor.house_export_energy
+    cycle: monthly
+  house_export_yearly:
+    source: sensor.house_export_energy
+    cycle: yearly
+  house_consumption_daily:
+    source: sensor.house_consumption_energy
+    cycle: daily
+  house_consumption_monthly:
+    source: sensor.house_consumption_energy
+    cycle: monthly
