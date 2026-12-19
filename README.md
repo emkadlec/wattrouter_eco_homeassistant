@@ -77,7 +77,7 @@ Full details, decoys to avoid, and the discovery method: [`docs/REGISTER_MAP.md`
 
 Architecture:
 
-- A small **Python daemon** runs on the same host as the serial port. Every 5 s it reads the registers and publishes them over **MQTT** (with HA autodiscovery, so entities appear automatically). It runs as a **systemd service** (survives reboot, auto-restarts).
+- A small **Python daemon** runs on the same host as the serial port. It targets a **1 s polling interval** by default and publishes the register readings over **MQTT** (with HA autodiscovery, so entities appear automatically). It runs as a **systemd service** (survives reboot, auto-restarts).
 - In HA, **per-phase import/export** is derived from the phase powers. For a single-phase-PV topology with **per-phase directional metering** (no inter-phase netting), the calculation is:
   - **export** = positive part of L1 only: `max(0, L1)`
   - **import** = sum of negative parts of all phases: `max(0,−L1) + max(0,−L2) + max(0,−L3)`
@@ -121,7 +121,11 @@ Architecture:
 
 ### Polling interval and accuracy
 
-The bridge defaults to 5 s. A shorter interval increases serial traffic and may increase HA recorder writes, but it can improve capture of rapidly changing loads. The winter comparison used locally configured 1 s polling. Reintegrating the recorded phase values reproduced the original HA grid import closely, so changing HA's integration method alone would not have resolved the discrepancy in that dataset. This result is not a controlled 1 s versus 5 s comparison.
+The bridge now targets **1 s between polling cycles** by default (previously 5 s), matching the configuration used during the winter billing-meter comparison. This can improve capture of rapidly changing loads, with higher serial traffic and potentially more HA recorder writes. A cycle that takes longer than one second cannot maintain this rate.
+
+Set `WR_INTERVAL` (seconds) to override the default if your device or host needs a slower rate. For example, `WR_INTERVAL=5.0 python3 wr_mqtt.py` runs the bridge with the previous target interval; for a systemd installation, set `Environment=WR_INTERVAL=5.0` in the service or an override and reload/restart the service. Existing explicit `WR_INTERVAL` settings continue to take precedence.
+
+Reintegrating the recorded phase values reproduced the original HA grid import closely, so changing HA's integration method alone would not have resolved the discrepancy in that dataset. The shorter polling interval does not correct systematic measurement bias. This result is not a controlled 1 s versus 5 s comparison.
 
 ### Optional: compare an estimated import with the original
 

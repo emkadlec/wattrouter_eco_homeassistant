@@ -2,8 +2,9 @@
 """
 WattRouter ECO -> MQTT bridge for Home Assistant.
 
-Reads the confirmed registers every INTERVAL seconds and publishes them via
-MQTT autodiscovery, so the device + sensors appear automatically in HA.
+Targets a polling period of INTERVAL seconds (default 1.0; override with
+WR_INTERVAL) and publishes the register readings via MQTT autodiscovery,
+so the device + sensors appear automatically in HA.
 
 Confirmed registers (all little-endian):
   L1            1A90:0x19  s16  kW = raw/100  -> published in W (raw*10)
@@ -29,7 +30,7 @@ import paho.mqtt.client as mqtt
 # ----------------------- CONFIG -----------------------
 PORT      = os.environ.get("WR_PORT", "/dev/ttyUSB0")
 BAUD      = int(os.environ.get("WR_BAUD", "38400"))
-INTERVAL  = float(os.environ.get("WR_INTERVAL", "5.0"))
+INTERVAL  = float(os.environ.get("WR_INTERVAL", "1.0"))
 
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")   # <-- set to your broker
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))

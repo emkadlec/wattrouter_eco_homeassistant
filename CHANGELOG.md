@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-19 — Polling interval update
+
+- Changed the default bridge polling period from 5 s to 1 s, matching the configuration used in the winter measurement study.
+- Updated the README and systemd service example. Existing explicit `WR_INTERVAL` overrides remain supported; slower serial cycles may take longer than the target interval.
+- Added an offline test for the default and override. Calibration coefficients and raw measurement paths are unchanged.
+
 ## 2026-12-19 — Import measurement revision
 
 ### Added

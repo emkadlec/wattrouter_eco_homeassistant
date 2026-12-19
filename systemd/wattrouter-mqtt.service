@@ -14,7 +14,8 @@ ExecStart=/usr/bin/python3 /opt/wattrouter/wr_mqtt.py
 # Environment=MQTT_USER=
 # Environment=MQTT_PASS=
 # Environment=WR_PORT=/dev/ttyUSB0
-# Environment=WR_INTERVAL=5.0
+# Target polling period in seconds (default 1.0; use a larger value if needed):
+# Environment=WR_INTERVAL=1.0
 Restart=always
 RestartSec=10
 
