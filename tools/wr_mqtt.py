@@ -117,7 +117,8 @@ def publish_discovery(cli):
     }
     cli.publish(f"{DISC_PREFIX}/binary_sensor/{DEV_ID}/ssr1_state/config",
                 json.dumps(bcfg), retain=True)
-    cli.publish(f"{BASE}/status", "online", retain=True)
+    # Do not advertise a valid reading until the first successful poll.
+    cli.publish(f"{BASE}/status", "offline", retain=True)
 
 
 def read_all(ser):
@@ -185,6 +186,9 @@ def main():
             cli.publish(f"{BASE}/ssr1_state", int(raw["ssr1_state"]))
             cli.publish(f"{BASE}/status", "online", retain=True)
         except Exception as e:
+            # MQTT can remain connected during a serial outage. Publish offline
+            # so HA can distinguish an outage from an unchanged power reading.
+            cli.publish(f"{BASE}/status", "offline", retain=True)
             fails += 1
             print(f"read error: {e} (fails={fails})", file=sys.stderr)
             if fails >= 3:

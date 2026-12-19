@@ -1,0 +1,37 @@
+type: markdown
+title: Grid import • WATTRouter
+content: |-
+  {# Replace the empty strings with the first full common day/month, YYYY-MM-DD. #}
+  {% set first_day = '' %}
+  {% set first_month = '' %}
+  {% set today = now().strftime('%Y-%m-%d') %}
+  {% set daily_ok = first_day != '' and today >= first_day %}
+  {% set monthly_ok = first_month != '' and today >= first_month %}
+  {% macro value(key, row, comparable=true) -%}
+    {% set raw = states('sensor.house_import_' ~ key) | float(none) -%}
+    {% set est = states('sensor.wattrouter_import_estimated_' ~ key) | float(none) -%}
+    {% set fmt = '%.2f' if key == 'power' else '%.4f' -%}
+    {% if row == 0 or row == 1 -%}
+      {% set x = raw if row == 0 else est -%}
+      {{ fmt | format(x) if x is not none else '—' }}
+    {%- elif not comparable or raw is none or est is none -%}
+      —
+    {%- elif row == 2 -%}
+      {{ ('+' if est > raw else '') ~ (fmt | format(est - raw)) }}
+    {%- elif raw > 0 -%}
+      {{ '%+.2f' | format(100 * (est - raw) / raw) }} %
+    {%- else -%}
+      —
+    {%- endif %}
+  {%- endmacro %}
+
+  | Import | Now (W) | Today (kWh) | Month (kWh) |
+  |:---|---:|---:|---:|
+  | Original | {{ value('power',0) }} | {{ value('daily',0) }} | {{ value('monthly',0) }} |
+  | **Estimate** | **{{ value('power',1) }}** | **{{ value('daily',1) }}** | **{{ value('monthly',1) }}** |
+  | Difference | {{ value('power',2) }} | {{ value('daily',2,daily_ok) }} | {{ value('monthly',2,monthly_ok) }} |
+  | Relative change | {{ value('power',3) }} | {{ value('daily',3,daily_ok) }} | {{ value('monthly',3,monthly_ok) }} |
+
+  {% if not daily_ok or not monthly_ok %}
+  *Daily/monthly differences are hidden until the configured first complete common periods begin. Both sets of counters must cover the same period.*
+  {% endif %}

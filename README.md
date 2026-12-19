@@ -7,14 +7,22 @@ Community reverse-engineering of the **WattRouter ECO** (SOLAR controls) serial 
 
 ---
 
+## December 2026 measurement update
+
+Comparing a winter week of Home Assistant readings against a utility billing meter revealed a systematic import-energy discrepancy on the test installation. The original phase-based calculation and register mapping remain the baseline. An **optional, site-specific empirical correction** is now available in [docs/IMPORT_CALIBRATION.md](docs/IMPORT_CALIBRATION.md), together with a separate HA package and comparison dashboard. It should be evaluated against new meter data before use in Energy.
+
+See [CHANGELOG.md](CHANGELOG.md) for the revision history.
+
+---
+
 ## Why
 
-I wanted accurate whole-house consumption/production monitoring in Home Assistant to get hard data for PV decisions (adding panels, storage, shifting loads). The WattRouter measures the main-feed currents and routes PV surplus to the water heater, so it's an ideal data source — but my model has no convenient official HA integration, so I worked out the protocol myself.
+I wanted reliable whole-house consumption/production monitoring in Home Assistant to get hard data for PV decisions (adding panels, storage, shifting loads). The WattRouter measures the main-feed currents and routes PV surplus to the water heater, so it's an ideal data source — but my model has no convenient official HA integration, so I worked out the protocol myself.
 
 My setup (for context):
 - **WattRouter ECO** (WATTconfig ECO 3.1.9.13)
 - single-phase PV (Solax X1-3.6-T-D), production on **L1**
-- water heater on SSR1, heating element fed **only from PV surplus** (never from grid)
+- water heater on SSR1, configured for PV-surplus diversion
 - connected via USB-serial, `/dev/ttyUSB0`
 
 ---
@@ -29,6 +37,11 @@ tools/wr_analyze.py      Analyzer (diff / find / track / trackbyte ...)
 tools/wr_mqtt.py         MQTT bridge daemon (HA autodiscovery)
 homeassistant/configuration.yaml   HA template/integration/utility_meter block
 systemd/wattrouter-mqtt.service     systemd unit for the daemon
+docs/IMPORT_CALIBRATION.md          Billing-meter comparison and validation method
+homeassistant/import_calibration.yaml  Optional parallel estimate (HA package)
+homeassistant/import_comparison_card.yaml  Optional dashboard comparison card
+CHANGELOG.md                       Revision history
+tests/test_examples.py             Offline template and bridge smoke tests
 ```
 
 ---
@@ -65,10 +78,12 @@ Full details, decoys to avoid, and the discovery method: [`docs/REGISTER_MAP.md`
 Architecture:
 
 - A small **Python daemon** runs on the same host as the serial port. Every 5 s it reads the registers and publishes them over **MQTT** (with HA autodiscovery, so entities appear automatically). It runs as a **systemd service** (survives reboot, auto-restarts).
-- In HA, **per-phase import/export** is derived from the phase powers. For a single-phase-PV topology with **no inter-phase compensation**, the correct math is:
+- In HA, **per-phase import/export** is derived from the phase powers. For a single-phase-PV topology with **per-phase directional metering** (no inter-phase netting), the calculation is:
   - **export** = positive part of L1 only: `max(0, L1)`
   - **import** = sum of negative parts of all phases: `max(0,−L1) + max(0,−L2) + max(0,−L3)`
   - **house consumption** = PV_production + import − export
+
+  For other installations, sum the positive parts of all exporting phases. Confirm how the billing meter aggregates phases: a meter that nets phases first requires a different import/export calculation. Matching the topology and sign convention is necessary for a useful comparison; the register values themselves may still have measurement bias.
 - **Riemann integration** turns power into kWh, **utility_meter** does daily/monthly/yearly cycles, and it all feeds the **Energy dashboard** (production from your inverter integration, import/export from the WattRouter, heater as an individual device).
 
 ### Setup
@@ -89,7 +104,7 @@ Architecture:
    ```
    The device "WattRouter ECO" with its sensors should appear in HA under Settings → Devices & Services → MQTT.
 
-2. **Add the HA config.** Merge the contents of `homeassistant/configuration.yaml` into your HA `configuration.yaml`. Replace the inverter production entity placeholder with your own (e.g. a Solax Cloud sensor). Check config and restart HA.
+2. **Add the HA config.** Merge the contents of `homeassistant/configuration.yaml` into your HA `configuration.yaml`. Existing installations should merge changes into their existing entities rather than duplicating them. Replace the inverter production entity placeholder with your own (e.g. a Solax Cloud sensor). Check config and restart HA.
 
 3. **Run as a service.** Install `systemd/wattrouter-mqtt.service` (adjust `User=` and the script path), then:
    ```bash
@@ -104,13 +119,17 @@ Architecture:
    - Solar production → your inverter's cumulative production sensor
    - Individual device → `sensor.wattrouter_eco_ssr1_supplied_energy` (the heater)
 
-### Why 5 s and not 1 s
+### Polling interval and accuracy
 
-For energy totals (kWh) the difference is negligible (integration error in tenths of a percent), but 1 s would 5× the database size and load the serial line harder. 5 s is a good balance; drop to 2–3 s if you want livelier real-time graphs.
+The bridge defaults to 5 s. A shorter interval increases serial traffic and may increase HA recorder writes, but it can improve capture of rapidly changing loads. The winter comparison used locally configured 1 s polling. Reintegrating the recorded phase values reproduced the original HA grid import closely, so changing HA's integration method alone would not have resolved the discrepancy in that dataset. This result is not a controlled 1 s versus 5 s comparison.
+
+### Optional: compare an estimated import with the original
+
+Follow [the calibration guide](docs/IMPORT_CALIBRATION.md). Keep the original import/export and house-consumption sensors in place; collect the estimate in parallel. Do not select both the original and the estimate as grid consumption sources in Energy, because they represent the same flow.
 
 ### Optional: alert when the daemon dies
 
-The daemon publishes an MQTT availability topic with a Last Will, so if it crashes or loses connection the sensors go `unavailable` in HA. You can alert on that. Example automation (add to `automations.yaml`, then Reload Automations):
+The daemon publishes an MQTT availability topic with a Last Will. It marks the device offline when a serial read fails, and online again after a successful read. The template configuration also marks derived sensors unavailable when required inputs are missing. You can alert on that. Example automation (add to `automations.yaml`, then Reload Automations):
 
 ```yaml
 - id: wattrouter_daemon_down
@@ -167,7 +186,7 @@ Common causes:
 - Port busy → another process (a snapshot/analysis script) holds the serial port. Only one process can own it.
 - MQTT `Connection refused` → wrong broker host/port, or broker requires auth and credentials are unset.
 
-**Energy dashboard has a gap.** The Energy dashboard aggregates hourly and can't backfill missing data — a gap simply reflects the time the daemon was down. It resumes normally once data flows again.
+**Energy dashboard has a gap.** The integration cannot reconstruct the load during an unrecorded interval. Check both raw sensor history and the service logs before interpreting a gap. Derived templates should report unavailable if required inputs are invalid; any energy recorded across an outage should be treated as uncertain.
 
 ---
 
@@ -193,6 +212,7 @@ Wanted:
 - additional SSR / relay outputs
 - resolving the SSR1 state ambiguity under **automatic** (surplus) operation — see `docs/REGISTER_MAP.md`
 - confirmations on other models/firmware
+- independent billing-meter comparisons, including strong PV generation and different load patterns
 
 PRs and issues welcome. If anyone from **SOLAR controls** wants to chime in with corrections or a blessing, even better — the goal is a useful community integration.
 

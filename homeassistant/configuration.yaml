@@ -14,6 +14,7 @@
 # sensor (W), e.g. a Solax Cloud sensor like:
 #   sensor.solax_system_acpower_xxxxxxxxxx
 
+# Missing measurements must propagate as unavailable rather than a false zero.
 # ----- per-phase import/export + house consumption -----
 template:
   - sensor:
@@ -23,6 +24,8 @@ template:
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l1')) }}
         state: >
           {% set l1 = states('sensor.wattrouter_eco_power_l1') | float(0) %}
           {{ [l1, 0] | max }}
@@ -33,6 +36,10 @@ template:
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l1'))
+             and is_number(states('sensor.wattrouter_eco_power_l2'))
+             and is_number(states('sensor.wattrouter_eco_power_l3')) }}
         state: >
           {% set l1 = states('sensor.wattrouter_eco_power_l1') | float(0) %}
           {% set l2 = states('sensor.wattrouter_eco_power_l2') | float(0) %}
@@ -45,6 +52,10 @@ template:
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.PV_PRODUCTION_POWER_ENTITY'))
+             and is_number(states('sensor.house_export_power'))
+             and is_number(states('sensor.house_import_power')) }}
         state: >
           {% set pv = states('sensor.PV_PRODUCTION_POWER_ENTITY') | float(0) %}
           {% set exp = states('sensor.house_export_power') | float(0) %}
@@ -57,18 +68,24 @@ template:
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l1')) }}
         state: "{{ [ -(states('sensor.wattrouter_eco_power_l1')|float(0)), 0]|max }}"
       - name: "L2 Import Power"
         unique_id: l2_import_power
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l2')) }}
         state: "{{ [ -(states('sensor.wattrouter_eco_power_l2')|float(0)), 0]|max }}"
       - name: "L3 Import Power"
         unique_id: l3_import_power
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l3')) }}
         state: "{{ [ -(states('sensor.wattrouter_eco_power_l3')|float(0)), 0]|max }}"
 
 # ----- Riemann integration: W -> kWh -----
@@ -80,6 +97,8 @@ sensor:
     unit_time: h
     method: left
     round: 3
+    max_sub_interval:
+      minutes: 1
   - platform: integration
     source: sensor.house_import_power
     name: house_import_energy
@@ -87,6 +106,8 @@ sensor:
     unit_time: h
     method: left
     round: 3
+    max_sub_interval:
+      minutes: 1
   - platform: integration
     source: sensor.house_consumption_power
     name: house_consumption_energy
@@ -94,30 +115,40 @@ sensor:
     unit_time: h
     method: left
     round: 3
+    max_sub_interval:
+      minutes: 1
 
 # ----- utility_meter: daily/monthly/yearly cycles -----
 utility_meter:
   house_import_daily:
     source: sensor.house_import_energy
     cycle: daily
+    periodically_resetting: false
   house_import_monthly:
     source: sensor.house_import_energy
     cycle: monthly
+    periodically_resetting: false
   house_import_yearly:
     source: sensor.house_import_energy
     cycle: yearly
+    periodically_resetting: false
   house_export_daily:
     source: sensor.house_export_energy
     cycle: daily
+    periodically_resetting: false
   house_export_monthly:
     source: sensor.house_export_energy
     cycle: monthly
+    periodically_resetting: false
   house_export_yearly:
     source: sensor.house_export_energy
     cycle: yearly
+    periodically_resetting: false
   house_consumption_daily:
     source: sensor.house_consumption_energy
     cycle: daily
+    periodically_resetting: false
   house_consumption_monthly:
     source: sensor.house_consumption_energy
     cycle: monthly
+    periodically_resetting: false

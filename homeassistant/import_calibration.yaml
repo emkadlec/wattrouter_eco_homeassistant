@@ -1,0 +1,47 @@
+# Optional example package: single-installation winter calibration, version 1.
+# See docs/IMPORT_CALIBRATION.md. Do not create the same entities via Helpers.
+# Inputs must be signed per-phase W (negative = grid import).
+# Check entity IDs and adapt the coefficients to your own validated data.
+template:
+  - sensor:
+      - name: "Wattrouter Import Estimated Power"
+        unique_id: wattrouter_import_estimated_power_v1
+        default_entity_id: sensor.wattrouter_import_estimated_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: "W"
+        availability: >-
+          {{ is_number(states('sensor.wattrouter_eco_power_l1'))
+             and is_number(states('sensor.wattrouter_eco_power_l2'))
+             and is_number(states('sensor.wattrouter_eco_power_l3')) }}
+        state: >-
+          {% set l1 = states('sensor.wattrouter_eco_power_l1') | float(0) %}
+          {% set l2 = states('sensor.wattrouter_eco_power_l2') | float(0) %}
+          {% set l3 = states('sensor.wattrouter_eco_power_l3') | float(0) %}
+          {% set p = ([0, -l1] | max) + ([0, -l2] | max) + ([0, -l3] | max) %}
+          {% set offset = 124.51 if l1 < 0 else 55.68 %}
+          {% set weight = [1, p / 200] | min %}
+          {% set excess = [0, ([8150, p] | min) - 2200] | max %}
+          {{ (p + weight * offset - 0.08 * excess) | round(2) }}
+
+sensor:
+  - platform: integration
+    source: sensor.wattrouter_import_estimated_power
+    name: "Wattrouter Import Estimated Energy"
+    unique_id: wattrouter_import_estimated_energy_v1
+    unit_prefix: k
+    unit_time: h
+    method: left
+    round: 4
+    max_sub_interval:
+      minutes: 1
+
+utility_meter:
+  wattrouter_import_estimated_daily:
+    source: sensor.wattrouter_import_estimated_energy
+    cycle: daily
+    periodically_resetting: false
+  wattrouter_import_estimated_monthly:
+    source: sensor.wattrouter_import_estimated_energy
+    cycle: monthly
+    periodically_resetting: false
