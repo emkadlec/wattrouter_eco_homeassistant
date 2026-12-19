@@ -1,6 +1,7 @@
 """Offline smoke tests. Requires Jinja2 and PyYAML, but no HA or hardware."""
 import importlib.util
 import math
+import os
 import sys
 import types
 import unittest
@@ -112,7 +113,7 @@ class TemplateTests(unittest.TestCase):
 
 
 class BridgeTests(unittest.TestCase):
-    def test_availability_follows_serial_reads(self):
+    def load_bridge(self, mqtt_client_class=None, env=None):
         # No external communication: substitute both device libraries.
         mqtt_client = types.ModuleType("paho.mqtt.client")
         mqtt_package = types.ModuleType("paho.mqtt")
@@ -120,6 +121,21 @@ class BridgeTests(unittest.TestCase):
         mqtt_package.client = mqtt_client
         paho.mqtt = mqtt_package
         serial = types.ModuleType("serial")
+        mqtt_client.Client = mqtt_client_class
+        spec = importlib.util.spec_from_file_location("wr_mqtt", ROOT / "tools" / "wr_mqtt.py")
+        bridge = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"serial": serial, "paho": paho,
+                                      "paho.mqtt": mqtt_package, "paho.mqtt.client": mqtt_client}), \
+             patch.dict(os.environ, env or {}, clear=True):
+            spec.loader.exec_module(bridge)
+        return bridge
+
+    def test_polling_interval_default_and_override(self):
+        self.assertEqual(self.load_bridge().INTERVAL, 1.0)
+        self.assertEqual(self.load_bridge(env={"WR_INTERVAL": "5.0"}).INTERVAL, 5.0)
+        self.assertEqual(self.load_bridge(env={"WR_INTERVAL": "2.5"}).INTERVAL, 2.5)
+
+    def test_availability_follows_serial_reads(self):
         messages = []
 
         class FakeClient:
@@ -130,12 +146,7 @@ class BridgeTests(unittest.TestCase):
             def publish(self, topic, payload, **kwargs):
                 messages.append((topic, payload, kwargs.get("retain", False)))
 
-        mqtt_client.Client = FakeClient
-        spec = importlib.util.spec_from_file_location("wr_mqtt", ROOT / "tools" / "wr_mqtt.py")
-        bridge = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"serial": serial, "paho": paho,
-                                      "paho.mqtt": mqtt_package, "paho.mqtt.client": mqtt_client}):
-            spec.loader.exec_module(bridge)
+        bridge = self.load_bridge(FakeClient)
         sample = dict.fromkeys(bridge.SENSORS, 0)
         sample["ssr1_state"] = 0
         with patch.object(bridge, "open_serial", return_value=object()), \
